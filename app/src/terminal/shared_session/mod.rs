@@ -3,6 +3,7 @@ use instant::Duration;
 use serde::{Deserialize, Serialize};
 use session_sharing_protocol::common::{Role, Scrollback, ScrollbackBlock, SessionId};
 use session_sharing_protocol::sharer::SessionSourceType;
+use url::Url;
 use warpui::{id, keymap::ContextPredicate, AppContext};
 
 use crate::{
@@ -299,6 +300,40 @@ pub fn join_native_intent(session_id: &SessionId) -> String {
     )
 }
 
+fn session_sharing_server_url_to_web_base(server_url: &str) -> Option<String> {
+    let mut url = Url::parse(server_url).ok()?;
+    let scheme = match url.scheme() {
+        "ws" => "http",
+        "wss" => "https",
+        "http" => "http",
+        "https" => "https",
+        _ => return None,
+    };
+    url.set_scheme(scheme).ok()?;
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.as_str().trim_end_matches('/').to_owned())
+}
+
+fn overridden_session_sharing_web_base() -> Option<String> {
+    if !ChannelState::is_session_sharing_server_url_overridden() {
+        return None;
+    }
+
+    ChannelState::session_sharing_server_url()
+        .as_deref()
+        .and_then(session_sharing_server_url_to_web_base)
+}
+
+fn join_web_link(
+    session_id: &SessionId,
+    server_root_url: &str,
+    session_sharing_web_base: Option<&str>,
+) -> String {
+    let base = session_sharing_web_base.unwrap_or(server_root_url);
+    format!("{base}/session/{session_id}")
+}
+
 /// Returns the link to join a shared session.
 pub fn join_link(session_id: &SessionId) -> String {
     // For non-bundled builds against the staging server, use the native app intent
@@ -306,7 +341,11 @@ pub fn join_link(session_id: &SessionId) -> String {
     let use_web_url = !ChannelState::uses_staging_server() || cfg!(feature = "release_bundle");
 
     let mut link = if use_web_url {
-        format!("{}/session/{}", ChannelState::server_root_url(), session_id,)
+        join_web_link(
+            session_id,
+            &ChannelState::server_root_url(),
+            overridden_session_sharing_web_base().as_deref(),
+        )
     } else {
         join_native_intent(session_id)
     };

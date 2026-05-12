@@ -96,7 +96,7 @@ pub fn initialize_settings_for_tests_with_mode(
     VimBannerSettings::register(app);
     WarpDriveSettings::register(app);
     WindowSettings::register(app);
-    SharedSessionSettings::register(app);
+    app.update(SharedSessionSettings::register_and_subscribe_to_events);
     CodeSettings::register(app);
     SemanticSelection::register(app);
 

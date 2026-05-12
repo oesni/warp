@@ -32,6 +32,14 @@ pub struct ChannelState {
     additional_features: HashSet<FeatureFlag>,
 
     config: ChannelConfig,
+
+    /// Runtime override from `--session-sharing-server-url` or
+    /// `WARP_SESSION_SHARING_SERVER_URL`.
+    session_sharing_server_url_override: Option<Cow<'static, str>>,
+
+    /// Persisted local setting override. This is lower priority than the
+    /// one-shot CLI/env override above.
+    settings_session_sharing_server_url_override: Option<Cow<'static, str>>,
 }
 
 impl ChannelState {
@@ -51,6 +59,8 @@ impl ChannelState {
                 crash_reporting_config: None,
                 mcp_static_config: None,
             },
+            session_sharing_server_url_override: None,
+            settings_session_sharing_server_url_override: None,
         }
     }
 
@@ -62,6 +72,8 @@ impl ChannelState {
             channel,
             additional_features: Default::default(),
             config,
+            session_sharing_server_url_override: None,
+            settings_session_sharing_server_url_override: None,
         }
     }
 
@@ -101,11 +113,28 @@ impl ChannelState {
     ) -> Result<(), ParseError> {
         let url = url.into();
         Url::parse(&url)?;
-        CHANNEL_STATE
-            .lock()
-            .config
-            .server_config
-            .session_sharing_server_url = Some(url);
+        CHANNEL_STATE.lock().session_sharing_server_url_override = Some(url);
+        Ok(())
+    }
+
+    pub fn set_session_sharing_server_url_settings_override(
+        url: Option<impl Into<Cow<'static, str>>>,
+    ) -> Result<(), ParseError> {
+        let url = match url {
+            Some(url) => {
+                let url = url.into();
+                Url::parse(&url)?;
+                Some(url)
+            }
+            None => None,
+        };
+
+        let mut state = CHANNEL_STATE.lock();
+        if state.channel.allows_server_url_overrides() {
+            state.settings_session_sharing_server_url_override = url;
+        } else {
+            state.settings_session_sharing_server_url_override = None;
+        }
         Ok(())
     }
 
@@ -251,9 +280,20 @@ impl ChannelState {
             if #[cfg(feature = "test-util")] {
                 Some(Cow::Borrowed("fake_session_sharing_url"))
             } else {
-                CHANNEL_STATE.lock().config.server_config.session_sharing_server_url.clone()
+                let state = CHANNEL_STATE.lock();
+                state
+                    .session_sharing_server_url_override
+                    .clone()
+                    .or_else(|| state.settings_session_sharing_server_url_override.clone())
+                    .or_else(|| state.config.server_config.session_sharing_server_url.clone())
             }
         }
+    }
+
+    pub fn is_session_sharing_server_url_overridden() -> bool {
+        let state = CHANNEL_STATE.lock();
+        state.session_sharing_server_url_override.is_some()
+            || state.settings_session_sharing_server_url_override.is_some()
     }
 
     pub fn oz_root_url() -> Cow<'static, str> {

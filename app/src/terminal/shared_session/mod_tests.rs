@@ -1,4 +1,7 @@
-use super::{decode_scrollback, SharedSessionScrollbackType};
+use super::{
+    decode_scrollback, join_web_link, session_sharing_server_url_to_web_base,
+    SharedSessionScrollbackType,
+};
 
 use crate::ai::blocklist::agent_view::AgentViewState;
 use crate::assert_lines_approx_eq;
@@ -19,6 +22,55 @@ use warpui::r#async::executor::Background;
 use warpui::units::Lines;
 
 pub const MAX_BYTES_SHAREABLE: usize = 5000;
+
+#[test]
+fn session_sharing_server_url_to_web_base_rewrites_websocket_scheme() {
+    assert_eq!(
+        session_sharing_server_url_to_web_base("ws://localhost:8080").as_deref(),
+        Some("http://localhost:8080")
+    );
+    assert_eq!(
+        session_sharing_server_url_to_web_base("wss://dev.rly.best").as_deref(),
+        Some("https://dev.rly.best")
+    );
+}
+
+#[test]
+fn session_sharing_server_url_to_web_base_preserves_path_prefix() {
+    assert_eq!(
+        session_sharing_server_url_to_web_base("wss://example.com/warp/session-sharing/")
+            .as_deref(),
+        Some("https://example.com/warp/session-sharing")
+    );
+}
+
+#[test]
+fn join_web_link_uses_overridden_session_sharing_server_url() {
+    let session_id: session_sharing_protocol::common::SessionId =
+        "176a1201-d4ff-4d69-a07c-a947a73d87b4".parse().unwrap();
+    let server_root_url = "https://app.warp.dev";
+    let session_sharing_web_base = session_sharing_server_url_to_web_base("ws://localhost:8080");
+
+    assert_eq!(
+        join_web_link(
+            &session_id,
+            server_root_url,
+            session_sharing_web_base.as_deref()
+        ),
+        "http://localhost:8080/session/176a1201-d4ff-4d69-a07c-a947a73d87b4"
+    );
+}
+
+#[test]
+fn join_web_link_without_override_uses_channel_web_server() {
+    let session_id: session_sharing_protocol::common::SessionId =
+        "176a1201-d4ff-4d69-a07c-a947a73d87b4".parse().unwrap();
+
+    assert_eq!(
+        join_web_link(&session_id, "https://app.warp.dev", None),
+        "https://app.warp.dev/session/176a1201-d4ff-4d69-a07c-a947a73d87b4"
+    );
+}
 
 #[test]
 fn maybe_rewrite_web_url_to_shared_session_intent_rewrites_matching_web_url() {

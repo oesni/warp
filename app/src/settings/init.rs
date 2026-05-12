@@ -92,7 +92,7 @@ pub fn register_all_settings(ctx: &mut AppContext) {
     UndoCloseSettings::register(ctx);
     SshSettings::register(ctx);
     VimBannerSettings::register(ctx);
-    SharedSessionSettings::register(ctx);
+    SharedSessionSettings::register_and_subscribe_to_events(ctx);
     WarpDriveSettings::register(ctx);
     WorkflowAliases::register(ctx);
     EmacsBindingsSettings::register(ctx);
@@ -334,11 +334,18 @@ pub fn init_public_user_preferences() -> (user_preferences::Model, Option<user_p
 /// 3. The migration-complete marker is absent from the native store
 ///    (handles the case where a user deletes `settings.toml` to reset).
 fn needs_settings_file_migration(ctx: &AppContext) -> bool {
+    needs_settings_file_migration_for_path(ctx, &super::user_preferences_toml_file_path())
+}
+
+fn needs_settings_file_migration_for_path(
+    ctx: &AppContext,
+    toml_file_path: &std::path::Path,
+) -> bool {
     if !FeatureFlag::SettingsFile.is_enabled() {
         return false;
     }
 
-    if super::user_preferences_toml_file_path().exists() {
+    if toml_file_path.exists() {
         return false;
     }
 

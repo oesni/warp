@@ -12,6 +12,15 @@ use crate::ai::ambient_agents::task::HarnessConfig;
 use crate::server::server_api::ai::MockAIClient;
 use crate::terminal::shell::ShellType;
 
+fn run_local_harness_test(future: impl std::future::Future<Output = ()>) {
+    let _ = warp_core::channel::ChannelState::server_root_url();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future);
+}
+
 struct EnvVarGuard {
     key: &'static str,
     original: Option<OsString>,
@@ -158,110 +167,116 @@ fn local_child_task_config_records_supported_third_party_harnesses() {
     }
 }
 
-#[tokio::test]
+#[test]
 #[serial_test::serial]
-async fn prepare_local_codex_child_launch_does_not_rewrite_global_codex_state() {
-    let fake_home = TempDir::new().unwrap();
-    let fake_bin_dir = TempDir::new().unwrap();
-    let working_dir = fake_home.path().join("workspace");
-    fs::create_dir_all(&working_dir).unwrap();
-    write_fake_cli(fake_bin_dir.path(), "codex");
+fn prepare_local_codex_child_launch_does_not_rewrite_global_codex_state() {
+    run_local_harness_test(async {
+        let fake_home = TempDir::new().unwrap();
+        let fake_bin_dir = TempDir::new().unwrap();
+        let working_dir = fake_home.path().join("workspace");
+        fs::create_dir_all(&working_dir).unwrap();
+        write_fake_cli(fake_bin_dir.path(), "codex");
 
-    let _home = EnvVarGuard::set("HOME", fake_home.path().as_os_str().to_os_string());
-    let _path = EnvVarGuard::set("PATH", fake_bin_dir.path().as_os_str().to_os_string());
+        let _home = EnvVarGuard::set("HOME", fake_home.path().as_os_str().to_os_string());
+        let _path = EnvVarGuard::set("PATH", fake_bin_dir.path().as_os_str().to_os_string());
 
-    let mut ai_client = MockAIClient::new();
-    ai_client
-        .expect_create_agent_task()
-        .times(1)
-        .returning(|_, _, _, _| Ok("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()));
+        let mut ai_client = MockAIClient::new();
+        ai_client
+            .expect_create_agent_task()
+            .times(1)
+            .returning(|_, _, _, _| Ok("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()));
 
-    let prepared = prepare_local_harness_child_launch(
-        "hello world".to_string(),
-        "codex".to_string(),
-        None,
-        Some("parent-run".to_string()),
-        Some(ShellType::Zsh),
-        Some(working_dir),
-        Arc::new(ai_client),
-    )
-    .await
-    .unwrap();
+        let prepared = prepare_local_harness_child_launch(
+            "hello world".to_string(),
+            "codex".to_string(),
+            None,
+            Some("parent-run".to_string()),
+            Some(ShellType::Zsh),
+            Some(working_dir),
+            Arc::new(ai_client),
+        )
+        .await
+        .unwrap();
 
-    assert_eq!(
-        prepared.command,
-        "codex --dangerously-bypass-approvals-and-sandbox 'hello world'"
-    );
-    assert!(!fake_home.path().join(".codex").exists());
+        assert_eq!(
+            prepared.command,
+            "codex --dangerously-bypass-approvals-and-sandbox 'hello world'"
+        );
+        assert!(!fake_home.path().join(".codex").exists());
+    });
 }
 
-#[tokio::test]
+#[test]
 #[serial_test::serial]
-async fn prepare_local_claude_child_merges_anthropic_model_env_var() {
-    let fake_home = TempDir::new().unwrap();
-    let fake_bin_dir = TempDir::new().unwrap();
-    let working_dir = fake_home.path().join("workspace");
-    fs::create_dir_all(&working_dir).unwrap();
-    write_fake_cli(fake_bin_dir.path(), "claude");
+fn prepare_local_claude_child_merges_anthropic_model_env_var() {
+    run_local_harness_test(async {
+        let fake_home = TempDir::new().unwrap();
+        let fake_bin_dir = TempDir::new().unwrap();
+        let working_dir = fake_home.path().join("workspace");
+        fs::create_dir_all(&working_dir).unwrap();
+        write_fake_cli(fake_bin_dir.path(), "claude");
 
-    let _home = EnvVarGuard::set("HOME", fake_home.path().as_os_str().to_os_string());
-    let _path = EnvVarGuard::set("PATH", fake_bin_dir.path().as_os_str().to_os_string());
+        let _home = EnvVarGuard::set("HOME", fake_home.path().as_os_str().to_os_string());
+        let _path = EnvVarGuard::set("PATH", fake_bin_dir.path().as_os_str().to_os_string());
 
-    let mut ai_client = MockAIClient::new();
-    ai_client
-        .expect_create_agent_task()
-        .times(1)
-        .returning(|_, _, _, _| Ok("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()));
+        let mut ai_client = MockAIClient::new();
+        ai_client
+            .expect_create_agent_task()
+            .times(1)
+            .returning(|_, _, _, _| Ok("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()));
 
-    let prepared = prepare_local_harness_child_launch(
-        "hello world".to_string(),
-        "claude".to_string(),
-        Some("opus".to_string()),
-        Some("parent-run".to_string()),
-        Some(ShellType::Zsh),
-        Some(working_dir),
-        Arc::new(ai_client),
-    )
-    .await
-    .unwrap();
+        let prepared = prepare_local_harness_child_launch(
+            "hello world".to_string(),
+            "claude".to_string(),
+            Some("opus".to_string()),
+            Some("parent-run".to_string()),
+            Some(ShellType::Zsh),
+            Some(working_dir),
+            Arc::new(ai_client),
+        )
+        .await
+        .unwrap();
 
-    assert_eq!(
-        prepared.env_vars.get(&OsString::from("ANTHROPIC_MODEL")),
-        Some(&OsString::from("opus"))
-    );
+        assert_eq!(
+            prepared.env_vars.get(&OsString::from("ANTHROPIC_MODEL")),
+            Some(&OsString::from("opus"))
+        );
+    });
 }
 
-#[tokio::test]
+#[test]
 #[serial_test::serial]
-async fn prepare_local_claude_child_no_anthropic_model_when_empty() {
-    let fake_home = TempDir::new().unwrap();
-    let fake_bin_dir = TempDir::new().unwrap();
-    let working_dir = fake_home.path().join("workspace");
-    fs::create_dir_all(&working_dir).unwrap();
-    write_fake_cli(fake_bin_dir.path(), "claude");
+fn prepare_local_claude_child_no_anthropic_model_when_empty() {
+    run_local_harness_test(async {
+        let fake_home = TempDir::new().unwrap();
+        let fake_bin_dir = TempDir::new().unwrap();
+        let working_dir = fake_home.path().join("workspace");
+        fs::create_dir_all(&working_dir).unwrap();
+        write_fake_cli(fake_bin_dir.path(), "claude");
 
-    let _home = EnvVarGuard::set("HOME", fake_home.path().as_os_str().to_os_string());
-    let _path = EnvVarGuard::set("PATH", fake_bin_dir.path().as_os_str().to_os_string());
+        let _home = EnvVarGuard::set("HOME", fake_home.path().as_os_str().to_os_string());
+        let _path = EnvVarGuard::set("PATH", fake_bin_dir.path().as_os_str().to_os_string());
 
-    let mut ai_client = MockAIClient::new();
-    ai_client
-        .expect_create_agent_task()
-        .times(1)
-        .returning(|_, _, _, _| Ok("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()));
+        let mut ai_client = MockAIClient::new();
+        ai_client
+            .expect_create_agent_task()
+            .times(1)
+            .returning(|_, _, _, _| Ok("550e8400-e29b-41d4-a716-446655440000".parse().unwrap()));
 
-    let prepared = prepare_local_harness_child_launch(
-        "hello world".to_string(),
-        "claude".to_string(),
-        None,
-        Some("parent-run".to_string()),
-        Some(ShellType::Zsh),
-        Some(working_dir),
-        Arc::new(ai_client),
-    )
-    .await
-    .unwrap();
+        let prepared = prepare_local_harness_child_launch(
+            "hello world".to_string(),
+            "claude".to_string(),
+            None,
+            Some("parent-run".to_string()),
+            Some(ShellType::Zsh),
+            Some(working_dir),
+            Arc::new(ai_client),
+        )
+        .await
+        .unwrap();
 
-    assert!(!prepared
-        .env_vars
-        .contains_key(&OsString::from("ANTHROPIC_MODEL")));
+        assert!(!prepared
+            .env_vars
+            .contains_key(&OsString::from("ANTHROPIC_MODEL")));
+    });
 }
